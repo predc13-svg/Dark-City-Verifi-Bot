@@ -55,28 +55,32 @@ logging.basicConfig(
 # 3. FIREBASE CONNECTION (Render Friendly)
 # ==========================================
 if not firebase_admin._apps:
-    firebase_json_env = os.getenv("FIREBASE_KEY_JSON")
-    
+    firebase_json_env = (
+        os.getenv("FIREBASE_KEY_JSON") or os.getenv("FIREBASE_CREDENTIALS") or ""
+    ).strip()
+
+    secret_file_path = Path("/etc/secrets/firebase-key.json")
+    local_key_path = BASE_DIR / "firebase-key.json"
+
     if firebase_json_env:
-        try:
-            cred_dict = json.loads(firebase_json_env)
-            cred = credentials.Certificate(cred_dict)
-            logging.info("Firebase initialized using Environment Variable.")
-        except Exception as e:
-            logging.error(f"Failed to load FIREBASE_KEY_JSON from env: {e}")
-            cred = credentials.Certificate(str(BASE_DIR / "firebase-key.json"))
+        cred_dict = json.loads(firebase_json_env)
+        cred = credentials.Certificate(cred_dict)
+        logging.info("Firebase initialized using Environment Variable.")
+    elif secret_file_path.exists():
+        cred = credentials.Certificate(str(secret_file_path))
+        logging.info("Firebase initialized using Render Secret File.")
+    elif local_key_path.exists():
+        cred = credentials.Certificate(str(local_key_path))
+        logging.info("Firebase initialized using local firebase-key.json.")
     else:
-        cred = credentials.Certificate(str(BASE_DIR / "firebase-key.json"))
-        logging.info("Firebase initialized using local firebase-key.json file.")
+        raise FileNotFoundError(
+            "Firebase credentials not found in env, /etc/secrets/firebase-key.json, or local folder."
+        )
 
     firebase_admin.initialize_app(
         cred,
         {"databaseURL": FIREBASE_URL}
     )
-
-licenses_ref = db.reference(LICENSE_PATH)
-blacklist_ref = db.reference("Blacklist")
-
 # ==========================================
 # 4. LICENSE HELPERS
 # ==========================================
