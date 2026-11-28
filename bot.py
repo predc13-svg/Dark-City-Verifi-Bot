@@ -17,18 +17,22 @@ from firebase_admin import credentials, db
 # ==========================================
 app = Flask('')
 
+
 @app.route('/')
 def home():
     return "Dark City Verify Bot is Online!"
+
 
 def run_web_server():
     port = int(os.environ.get("PORT", 8080))
     app.run(host='0.0.0.0', port=port)
 
+
 def keep_alive():
     t = threading.Thread(target=run_web_server)
     t.daemon = True
     t.start()
+
 
 keep_alive()
 
@@ -38,13 +42,14 @@ keep_alive()
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
-TOKEN = os.getenv("DISCORD_BOT_TOKEN") or os.getenv("DISCORD_TOKEN", "").strip()
+TOKEN = (os.getenv("DISCORD_BOT_TOKEN") or os.getenv("DISCORD_TOKEN") or "").strip()
 
 FIREBASE_URL = (
-    "https://dark-city-premium-badea-default-rtdb.firebaseio.com/"
-)
+    os.getenv("FIREBASE_DB_URL")
+    or "https://dark-city-premium-badea-default-rtdb.firebaseio.com/"
+).strip()
 
-LICENSE_PATH = "Lisenc key"
+LICENSE_PATH = (os.getenv("FIREBASE_LICENSE_PATH") or "Lisenc key").strip()
 
 logging.basicConfig(
     level=logging.INFO,
@@ -81,11 +86,16 @@ if not firebase_admin._apps:
         cred,
         {"databaseURL": FIREBASE_URL}
     )
+
+licenses_ref = db.reference(LICENSE_PATH)
+blacklist_ref = db.reference("Blacklist")
+
+
 # ==========================================
 # 4. LICENSE HELPERS
 # ==========================================
-def find_license(license_key):
-    records = licenses_ref.get() or {}
+def find_license(license_key: str):
+    records = db.reference(LICENSE_PATH).get() or {}
 
     if not isinstance(records, dict):
         return None, None
@@ -96,7 +106,7 @@ def find_license(license_key):
         if not isinstance(record, dict):
             continue
 
-        saved_key = str(record.get("key", "")).strip()
+        saved_key = str(record.get("key") or record.get("Key") or "").strip()
 
         if saved_key and saved_key == license_key:
             return username, record
@@ -104,8 +114,8 @@ def find_license(license_key):
     return None, None
 
 
-def is_blacklisted(username):
-    blacklist = blacklist_ref.get() or {}
+def is_blacklisted(username: str) -> bool:
+    blacklist = db.reference("Blacklist").get() or {}
 
     if isinstance(blacklist, dict):
         return username in blacklist
@@ -116,8 +126,9 @@ def is_blacklisted(username):
     return False
 
 
-def get_user_ref(username):
-    return licenses_ref.child(username)
+def get_user_ref(username: str):
+    return db.reference(LICENSE_PATH).child(username)
+
 
 # ==========================================
 # 5. DISCORD CLIENT
@@ -125,6 +136,7 @@ def get_user_ref(username):
 intents = discord.Intents.default()
 client = discord.Client(intents=intents)
 tree = app_commands.CommandTree(client)
+
 
 # ==========================================
 # 6. VERIFY PANEL & MODALS
@@ -172,12 +184,14 @@ class VerifyView(discord.ui.View):
     ):
         embed = discord.Embed(
             title="🖥️ How to Get Your PC SID",
-            description="Follow these steps to find your Windows SID:\n\n"
-                        "1. Press `Win + R` and type `cmd`.\n"
-                        "2. Enter this command:\n"
-                        "```cmd\nwhoami /user\n```\n"
-                        "3. Copy the SID shown in the `SID` column and use it in verification.\n"
-                        "4. Example: `S-1-5-21-3847773099-4...`",
+            description=(
+                "Follow these steps to find your Windows SID:\n\n"
+                "1. Press `Win + R` and type `cmd`.\n"
+                "2. Enter this command:\n"
+                "```cmd\nwhoami /user\n```\n"
+                "3. Copy the SID shown in the `SID` column and use it in verification.\n"
+                "4. Example: `S-1-5-21-3847773099-4...`"
+            ),
             color=discord.Color.from_rgb(252, 3, 119)
         )
         embed.set_footer(text="DARK CITY // PREMIUM ACCESS")
@@ -230,8 +244,8 @@ class VerifyModal(discord.ui.Modal, title="Verify License"):
                 return
 
             record_ref = get_user_ref(username)
-            saved_sid = str(record.get("SID", "")).strip()
-            linked_discord_id = str(record.get("discord_id", "")).strip()
+            saved_sid = str(record.get("SID") or record.get("sid") or "").strip()
+            linked_discord_id = str(record.get("discord_id") or "").strip()
             current_discord_id = str(interaction.user.id)
 
             if not saved_sid:
@@ -334,8 +348,8 @@ class ResetSIDModal(discord.ui.Modal, title="Reset Your SID"):
                 return
 
             record_ref = get_user_ref(username)
-            saved_sid = str(record.get("SID", "")).strip()
-            linked_discord_id = str(record.get("discord_id", "")).strip()
+            saved_sid = str(record.get("SID") or record.get("sid") or "").strip()
+            linked_discord_id = str(record.get("discord_id") or "").strip()
             current_discord_id = str(interaction.user.id)
 
             if not saved_sid or not linked_discord_id:
@@ -378,6 +392,7 @@ class ResetSIDModal(discord.ui.Modal, title="Reset Your SID"):
                 ephemeral=True
             )
 
+
 # ==========================================
 # 7. SLASH COMMANDS
 # ==========================================
@@ -387,15 +402,16 @@ class ResetSIDModal(discord.ui.Modal, title="Reset Your SID"):
 )
 async def verify(interaction: discord.Interaction):
     try:
-        # বক্সটি বড় দেখানোর জন্য অতিরিক্ত লাইন ব্রেক (spacing) যোগ করা হলো
         embed = discord.Embed(
             title="DARK CITY PREMIUM ACCESS",
-            description="Your setup. Your license. Your entry.\n"
-                        "────────────────────────────────────────\n"
-                        " **LICENSE AUTHENTICATION**\n\n"
-                        "• Your PC SID\n"
-                        "• License Key provided by us\n"
-                        "────────────────────────────────────────",
+            description=(
+                "Your setup. Your license. Your entry.\n"
+                "────────────────────────────────────────\n"
+                " **LICENSE AUTHENTICATION**\n\n"
+                "• Your PC SID\n"
+                "• License Key provided by us\n"
+                "────────────────────────────────────────"
+            ),
             color=discord.Color.from_rgb(252, 3, 119)
         )
         embed.set_footer(text="Verify and enjoy our premium panel")
@@ -413,6 +429,7 @@ async def verify(interaction: discord.Interaction):
                 ephemeral=True
             )
 
+
 # ==========================================
 # 8. BOT STARTUP
 # ==========================================
@@ -420,7 +437,6 @@ async def verify(interaction: discord.Interaction):
 async def on_ready():
     try:
         client.add_view(VerifyView())
-        
         synced = await tree.sync()
         logging.info("Logged in as %s", client.user)
         logging.info("Synced %s slash command(s)", len(synced))
